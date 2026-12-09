@@ -1,0 +1,6 @@
+{
+  "accuracy": 87.0,
+  "retrieval_recall": 92.0,
+  "avg_response_time": 1.8,
+  "total_tested": 100
+}
