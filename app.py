@@ -324,12 +324,14 @@ elif "مشرف المحتوى" in role:
 # القسم الثالث: لوحة مدير النظام (الشاشة 8)
 # ==========================================
 elif "مدير النظام" in role:
+    import csv
+    import io
+
     st.markdown(
-        '<div class="header-box"><h2>📊 لوحة الأداء - مدير النظام</h2><p>مراقبة دقة الإجابات، رضا المستخدمين، ومؤشرات الأداء</p></div>',
+        '<div class="header-box"><h2>📊 لوحة الأداء ومراجعة التقييمات - مدير النظام</h2><p>مراقبة دقة الإجابات، رضا المستخدمين، وتصدير السجلات</p></div>',
         unsafe_allow_html=True
     )
     
-    # قراءة نتائج التقييم الفعلية من ملف metrics.json إن وُجد
     if os.path.exists("metrics.json"):
         with open("metrics.json", "r", encoding="utf-8") as f:
             metrics = json.load(f)
@@ -371,4 +373,60 @@ elif "مدير النظام" in role:
         st.bar_chart({row[0]: row[1] for row in lang_data})
     else:
         st.bar_chart({"العربية": 68, "English": 21, "اردو": 11})
+
+    # ==========================================
+    # مراجعة وتصدير سجل الردود والتقييمات (CSV)
+    # ==========================================
+    st.divider()
+    st.subheader("📋 سجل مراجعة الردود وتقييمات المستخدمين")
+    
+    filter_option = st.selectbox(
+        "تصفية السجل حسب التقييم:",
+        ["الكل", "التقييمات السلبية فقط (لا)", "التقييمات الإيجابية (نعم، مفيدة)", "بدون تقييم"]
+    )
+    
+    query_sql = "SELECT id, timestamp, language, question, answer, source, response_time, feedback, feedback_reason, feedback_note FROM logs"
+    if filter_option == "التقييمات السلبية فقط (لا)":
+        query_sql += " WHERE feedback = 'لا'"
+    elif filter_option == "التقييمات الإيجابية (نعم، مفيدة)":
+        query_sql += " WHERE feedback = 'نعم، مفيدة'"
+    elif filter_option == "بدون تقييم":
+        query_sql += " WHERE feedback IS NULL"
+    query_sql += " ORDER BY id DESC"
+    
+    logs_rows = c.execute(query_sql).fetchall()
+    
+    if not logs_rows:
+        st.info("لا توجد سجلات مطابقة لخيار التصفية المحدد حالياً.")
+    else:
+        # تجهيز ملف CSV بترميز UTF-8-SIG لدعم العربية في Excel
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow([
+            "الرقم", "الوقت", "اللغة", "السؤال", "رد النظام",
+            "المصدر", "زمن الاستجابة (ث)", "التقييم", "سبب عدم الرضا", "ملاحظة المستخدم"
+        ])
+        for row in logs_rows:
+            writer.writerow([col if col is not None else "" for col in row])
+        
+        csv_bytes = output.getvalue().encode("utf-8-sig")
+        
+        st.download_button(
+            label=f"📥 تحميل السجل كملف Excel / CSV ({len(logs_rows)} سجل)",
+            data=csv_bytes,
+            file_name="nusuk_feedback_logs.csv",
+            mime="text/csv"
+        )
+
+        # عرض آخر 50 سجل داخل الصفحة للمراجعة السريعة
+        for r in logs_rows[:50]:
+            fb_badge = f"👎 غير مفيدة ({r[8]})" if r[7] == "لا" else ("👍 مفيدة" if r[7] == "نعم، مفيدة" else "⏳ لم يُقيّم")
+            with st.expander(f"#{r[0]} | [{r[2]}] {r[3][:60]}... — {fb_badge}"):
+                st.markdown(f"**🕒 الوقت:** `{r[1]}` | **⚡ الزمن:** `{r[6]} ث`")
+                st.markdown(f"**❓ السؤال:** {r[3]}")
+                st.markdown(f"**🤖 رد النظام:** {r[4]}")
+                st.markdown(f"**📖 المصدر:** {r[5]}")
+                if r[9]:
+                    st.warning(f"**📝 ملاحظة المستخدم:** {r[9]}")
     conn.close()
+
